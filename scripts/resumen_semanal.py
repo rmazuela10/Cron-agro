@@ -302,14 +302,15 @@ def html_mail(asunto, ini, fin, res, destacados, avisos, ranking, corr):
 <div style="color:#666;font-size:14px">Semana del {fmt_fecha(ini)} al {fmt_fecha(fin)}</div>
 <h3 style="font-size:15px;margin:20px 0 6px">Lo más destacado</h3>
 <ul style="padding-left:20px;margin:0">{top or "<li>No hubo variaciones que comparar.</li>"}</ul>
-<table style="width:100%;border-collapse:collapse;font-size:14px;margin-top:16px">
+{rankings}
+<h3 style="font-size:15px;margin:24px 0 0">Desglose completo</h3>
+<table style="width:100%;border-collapse:collapse;font-size:14px;margin-top:8px">
 <tr style="color:#666;font-size:12px;text-align:right">
 <th style="text-align:left;padding:4px 8px">Variable</th><th style="padding:4px 8px">Cierre</th>
 <th style="padding:4px 8px">Var. semana</th><th style="padding:4px 8px">Var. 4 sem.</th>
 <th style="padding:4px 8px">Rango semana (mín – máx)</th></tr>
 {"".join(filas)}
 </table>
-{rankings}
 {av}
 <p style="color:#999;font-size:12px;margin-top:24px">Var. semana: último cierre de la semana contra el último
 cierre de la semana anterior (DDGS: contra el reporte semanal previo). En negrita, movimientos de {fmt_num(UMBRAL_DESTACADO, 0)}% o más.
@@ -321,6 +322,11 @@ Datos tomados de los mismos archivos que usa el dashboard; no se rellenan datos 
 def texto_mail(ini, fin, res, destacados, avisos, ranking, corr):
     l = [f"Resumen semanal: {fmt_fecha(ini)} al {fmt_fecha(fin)}", "", "Lo más destacado:"]
     l += [f"- {frase(r)}" for r in destacados] or ["- No hubo variaciones que comparar."]
+    l += ["", "Ranking por mayor variación de la semana:"]
+    l += [f"  {n}. {r['nombre']}: {fmt_pct(r['var'])}" for n, r in enumerate(ranking, 1)]
+    l += ["", f"Ranking por mayor correlación (retornos diarios, últimos {VENTANA_CORR} días hábiles):"]
+    l += [f"  {n}. {c['a']} y {c['b']}: {fmt_num(c['r'], 2)}" for n, c in enumerate(corr, 1)]
+    l += ["", "DESGLOSE COMPLETO"]
     for grupo, ids in GRUPOS:
         l += ["", grupo.upper()]
         for i in ids:
@@ -332,10 +338,6 @@ def texto_mail(ini, fin, res, destacados, avisos, ranking, corr):
                 continue
             l.append(f"  {r['nombre']}: {fmt_num(r['cierre']['close'], r['dec'])} {r['unidad']} "
                      f"({fmt_pct(r.get('var'))} semana, {fmt_pct(r.get('var4'))} 4 sem.)")
-    l += ["", "Ranking por mayor variación de la semana:"]
-    l += [f"  {n}. {r['nombre']}: {fmt_pct(r['var'])}" for n, r in enumerate(ranking, 1)]
-    l += ["", f"Ranking por mayor correlación (retornos diarios, últimos {VENTANA_CORR} días hábiles):"]
-    l += [f"  {n}. {c['a']} y {c['b']}: {fmt_num(c['r'], 2)}" for n, c in enumerate(corr, 1)]
     if avisos:
         l += ["", "Avisos de datos:"] + [f"- {a}" for a in avisos]
     return "\n".join(l)
