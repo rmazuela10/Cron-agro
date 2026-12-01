@@ -73,8 +73,8 @@ Variable semanal en `data/historia/ddgs_fob_gulf.json`, con script y workflow SE
 
 El dashboard (`dashboard_granos.html`, hecho en React/Recharts y compilado a un solo HTML) y sus pruebas viven en el proyecto "Dashboard interactivo agro" de Claude (Cowork). Para que DDGS aparezca como pestaña, allá hay que agregar una variable con `id: "ddgs_fob_gulf"` y apuntar al JSON de este repo. No intentes reconstruir el dashboard desde este repo.
 
-## Resumen semanal por mail (`resumen-semanal.yml`)
+## Resumen semanal por mail (tarea programada de Claude)
 
 * Ramon pidió (2026-12-01) un mail cada lunes con los principales movimientos de la semana anterior en las variables del dashboard. `scripts/resumen_semanal.py` lee `data/historia/*.json` (no descarga nada ni hace commit) y arma un mail HTML + texto: 3 movimientos más grandes, tabla por grupo (cierre, var. semanal, var. 4 semanas, rango mín–máx de la semana, marca de máx/mín de 52 semanas) y avisos de series sin datos.
 * Semana = lunes a domingo anterior (hora Chile). Var. semanal = último cierre hábil de la semana vs último cierre hábil de la semana previa. Se ignoran velas de sábado/domingo (Yahoo deja algunas en monedas con high = low = close). DDGS se compara contra el reporte semanal anterior. Series sin datos en la semana (p. ej. `azucar_londres`, carga manual) salen como "sin datos nuevos", nunca con el valor arrastrado.
-* Envío por SMTP con secretos `SMTP_USER`, `SMTP_PASSWORD`, `MAIL_DESTINATARIOS`. Sin `MAIL_DESTINATARIOS` no se envía nada. Destinatario: pendiente, lo entrega Ramon (no enviar a ninguna dirección que él no haya dado).
+* Envío (decisión de Ramon, 2026-12-01): una tarea programada de Claude corre el script cada lunes y envía el HTML desde el Gmail conectado de Ramon. No hay workflow de GitHub para esto. (El script también sabe enviar por SMTP con `--enviar`, pero no se usa.) Destinatario: pendiente, lo entrega Ramon (no enviar a ninguna dirección que él no haya dado).
