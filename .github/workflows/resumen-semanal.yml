@@ -1,0 +1,63 @@
+name: Resumen semanal por mail
+
+# Todos los lunes arma un resumen de la semana anterior (lunes a domingo) con los mismos
+# JSON que usa el dashboard y lo envía por mail. Workflow separado: si falla, no toca
+# ningún dato ni los otros workflows (solo lee data/historia/, no hace commit).
+#
+# 11:30 UTC = 08:30 en Chile en horario de verano (07:30 en invierno). A esa hora ya están
+# guardados los cierres del viernes. GitHub puede atrasar el inicio algunos minutos.
+#
+# Secretos (Settings → Secrets and variables → Actions):
+#   SMTP_USER, SMTP_PASSWORD   cuenta que envía (Gmail: contraseña de aplicación)
+#   MAIL_DESTINATARIOS          direcciones separadas por coma. Si no existe, NO se envía:
+#                               el resumen queda solo como archivo descargable de la corrida.
+on:
+  schedule:
+    - cron: "30 11 * * 1"
+  workflow_dispatch:
+    inputs:
+      hasta:
+        description: "Domingo en que termina la semana (AAAA-MM-DD). Vacío = semana anterior"
+        required: false
+        default: ""
+      enviar:
+        description: "Enviar el mail (si no, solo genera la vista previa)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  resumen:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Clonar el repositorio
+        uses: actions/checkout@v4
+
+      - name: Configurar Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Armar (y enviar) el resumen
+        env:
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
+          MAIL_DESTINATARIOS: ${{ secrets.MAIL_DESTINATARIOS }}
+          HASTA: ${{ github.event.inputs.hasta }}
+          # La corrida programada siempre envía; la manual solo si se marca "enviar".
+          ENVIAR: ${{ github.event_name == 'schedule' || github.event.inputs.enviar == 'true' }}
+        run: |
+          args="--salida resumen_semanal.html"
+          if [ -n "$HASTA" ]; then args="$args --hasta $HASTA"; fi
+          if [ "$ENVIAR" = "true" ]; then args="$args --enviar"; fi
+          python3 -u scripts/resumen_semanal.py $args
+
+      - name: Guardar la vista previa
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: resumen-semanal
+          path: resumen_semanal.html
+          if-no-files-found: ignore
