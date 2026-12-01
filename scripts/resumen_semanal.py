@@ -157,13 +157,58 @@ def semana_anterior(hoy):
     return ini, ini + dt.timedelta(days=6)
 
 
+VENTANA_CORR = 60   # retornos diarios usados para la correlación (~3 meses hábiles)
+MIN_CORR = 40       # mínimo de retornos en común para calcular una correlación
+TOP_CORR = 5
+
+
+def correlaciones(datos, fin):
+    """Ranking de pares por correlación de retornos diarios (Pearson), últimos VENTANA_CORR días.
+
+    Solo series diarias con días hábiles; el retorno de un par se calcula entre fechas en que
+    ambas variables tienen cierre (no se rellena ningún día faltante)."""
+    cierres = {}
+    for i, d in datos.items():
+        if i in SEMANALES:
+            continue
+        c = {p["fecha"]: p["close"] for p in d.get("serie", [])
+             if isinstance(p.get("close"), (int, float)) and p["close"] > 0 and p["fecha"] <= fin
+             and dt.date.fromisoformat(p["fecha"]).weekday() < 5}
+        if c:
+            cierres[i] = c
+    ids = list(cierres)
+    pares = []
+    for a_i, a in enumerate(ids):
+        for b in ids[a_i + 1:]:
+            comunes = sorted(set(cierres[a]) & set(cierres[b]))[-(VENTANA_CORR + 1):]
+            if len(comunes) < MIN_CORR + 1:
+                continue
+            # Las fechas comunes deben llegar hasta la semana analizada (si no, la serie está vieja).
+            if comunes[-1] < (dt.date.fromisoformat(fin) - dt.timedelta(days=6)).isoformat():
+                continue
+            ra = [cierres[a][comunes[k]] / cierres[a][comunes[k - 1]] - 1 for k in range(1, len(comunes))]
+            rb = [cierres[b][comunes[k]] / cierres[b][comunes[k - 1]] - 1 for k in range(1, len(comunes))]
+            n = len(ra)
+            ma, mb = sum(ra) / n, sum(rb) / n
+            cov = sum((x - ma) * (y - mb) for x, y in zip(ra, rb))
+            va = sum((x - ma) ** 2 for x in ra)
+            vb = sum((y - mb) ** 2 for y in rb)
+            if va == 0 or vb == 0:
+                continue
+            pares.append({"a": datos[a].get("nombre", a), "b": datos[b].get("nombre", b),
+                          "r": cov / (va * vb) ** 0.5, "n": n})
+    return sorted(pares, key=lambda x: abs(x["r"]), reverse=True)[:TOP_CORR]
+
+
 def construir(ini, fin):
     ids = [i for _, g in GRUPOS for i in g]
     datos, faltan = cargar(ids)
     res = {i: analizar(datos[i], ini.isoformat(), fin.isoformat()) for i in datos}
 
     con_var = [r for r in res.values() if r["estado"] == "ok" and r.get("var") is not None]
-    destacados = sorted(con_var, key=lambda r: abs(r["var"]), reverse=True)[:3]
+    ranking = sorted(con_var, key=lambda r: abs(r["var"]), reverse=True)
+    destacados = ranking[:3]
+    corr = correlaciones(datos, fin.isoformat())
     avisos = [f"No se pudo leer {f}." for f in faltan]
     for r in res.values():
         if r["estado"] == "sin_datos":
@@ -176,7 +221,7 @@ def construir(ini, fin):
             avisos.append(f"{r['nombre']}: no hay cierre previo para calcular la variación.")
 
     asunto = f"Resumen semanal agro: {fmt_fecha(ini)} al {fmt_fecha(fin)}"
-    return asunto, res, destacados, avisos
+    return asunto, res, destacados, avisos, ranking, corr
 
 
 def frase(r):
@@ -189,7 +234,7 @@ def frase(r):
     return t + "."
 
 
-def html_mail(asunto, ini, fin, res, destacados, avisos):
+def html_mail(asunto, ini, fin, res, destacados, avisos, ranking, corr):
     e = html.escape
     color = lambda v: "#1a7f37" if v and v > 0 else "#c62828" if v and v < 0 else "#555"
     filas = []
@@ -228,6 +273,25 @@ def html_mail(asunto, ini, fin, res, destacados, avisos):
                 f'{fmt_pct(r.get("var4"))}</td>'
                 f'<td style="padding:6px 8px;border-bottom:1px solid #eee;text-align:right;color:#555">{rango}</td></tr>')
     top = "".join(f"<li style='margin:4px 0'>{e(frase(r))}</li>" for r in destacados)
+    td = 'style="padding:4px 8px;border-bottom:1px solid #eee'
+    rk = "".join(
+        f'<tr><td {td};color:#888">{n}</td><td {td}">{e(r["nombre"])}</td>'
+        f'<td {td};text-align:right;color:{color(r["var"])}">{fmt_pct(r["var"])}</td></tr>'
+        for n, r in enumerate(ranking, 1))
+    cr = "".join(
+        f'<tr><td {td};color:#888">{n}</td><td {td}">{e(c["a"])} y {e(c["b"])}</td>'
+        f'<td {td};text-align:right;color:{color(c["r"])}">{fmt_num(c["r"], 2)}</td></tr>'
+        for n, c in enumerate(corr, 1))
+    rankings = f"""<table style="width:100%;margin-top:20px"><tr>
+<td style="vertical-align:top;width:50%;padding-right:8px">
+<h3 style="font-size:15px;margin:0 0 6px">Ranking: mayor variación de la semana</h3>
+<table style="width:100%;border-collapse:collapse;font-size:13px">{rk or "<tr><td>Sin datos.</td></tr>"}</table></td>
+<td style="vertical-align:top;width:50%;padding-left:8px">
+<h3 style="font-size:15px;margin:0 0 6px">Ranking: mayor correlación</h3>
+<table style="width:100%;border-collapse:collapse;font-size:13px">{cr or "<tr><td>Sin datos suficientes.</td></tr>"}</table>
+<div style="color:#999;font-size:11px;margin-top:4px">Correlación de los retornos diarios en los últimos
+{VENTANA_CORR} días hábiles (1 = se mueven igual, −1 = en sentido opuesto).</div></td>
+</tr></table>"""
     av = ""
     if avisos:
         av = ("<h3 style='font-size:15px;margin:24px 0 6px'>Avisos de datos</h3><ul style='color:#666;font-size:13px'>"
@@ -245,6 +309,7 @@ def html_mail(asunto, ini, fin, res, destacados, avisos):
 <th style="padding:4px 8px">Rango semana (mín – máx)</th></tr>
 {"".join(filas)}
 </table>
+{rankings}
 {av}
 <p style="color:#999;font-size:12px;margin-top:24px">Var. semana: último cierre de la semana contra el último
 cierre de la semana anterior (DDGS: contra el reporte semanal previo). En negrita, movimientos de {fmt_num(UMBRAL_DESTACADO, 0)}% o más.
@@ -253,7 +318,7 @@ Datos tomados de los mismos archivos que usa el dashboard; no se rellenan datos 
 </div></body></html>"""
 
 
-def texto_mail(ini, fin, res, destacados, avisos):
+def texto_mail(ini, fin, res, destacados, avisos, ranking, corr):
     l = [f"Resumen semanal: {fmt_fecha(ini)} al {fmt_fecha(fin)}", "", "Lo más destacado:"]
     l += [f"- {frase(r)}" for r in destacados] or ["- No hubo variaciones que comparar."]
     for grupo, ids in GRUPOS:
@@ -267,6 +332,10 @@ def texto_mail(ini, fin, res, destacados, avisos):
                 continue
             l.append(f"  {r['nombre']}: {fmt_num(r['cierre']['close'], r['dec'])} {r['unidad']} "
                      f"({fmt_pct(r.get('var'))} semana, {fmt_pct(r.get('var4'))} 4 sem.)")
+    l += ["", "Ranking por mayor variación de la semana:"]
+    l += [f"  {n}. {r['nombre']}: {fmt_pct(r['var'])}" for n, r in enumerate(ranking, 1)]
+    l += ["", f"Ranking por mayor correlación (retornos diarios, últimos {VENTANA_CORR} días hábiles):"]
+    l += [f"  {n}. {c['a']} y {c['b']}: {fmt_num(c['r'], 2)}" for n, c in enumerate(corr, 1)]
     if avisos:
         l += ["", "Avisos de datos:"] + [f"- {a}" for a in avisos]
     return "\n".join(l)
@@ -303,9 +372,9 @@ def main():
         ini = fin - dt.timedelta(days=6)
     else:
         ini, fin = semana_anterior(dt.datetime.now(TZ).date())
-    asunto, res, destacados, avisos = construir(ini, fin)
-    cuerpo_html = html_mail(asunto, ini, fin, res, destacados, avisos)
-    cuerpo_txt = texto_mail(ini, fin, res, destacados, avisos)
+    asunto, res, destacados, avisos, ranking, corr = construir(ini, fin)
+    cuerpo_html = html_mail(asunto, ini, fin, res, destacados, avisos, ranking, corr)
+    cuerpo_txt = texto_mail(ini, fin, res, destacados, avisos, ranking, corr)
     print(asunto + "\n")
     print(cuerpo_txt)
     if a.salida:
