@@ -254,11 +254,11 @@ def construir(ini, fin):
     return asunto, res, destacados, avisos, ranking, corr
 
 
-def cambio_corr(c):
+def cambio_corr(c, corto=False):
     if c.get("r_ant") is None:
-        return "sin dato semana anterior"
+        return "—" if corto else "sin dato semana anterior"
     d = c["r"] - c["r_ant"]
-    return f"{'+' if d > 0 else ''}{fmt_num(d, 2)} vs sem. anterior"
+    return f"{'+' if d > 0 else ''}{fmt_num(d, 2)}" + ("" if corto else " vs sem. anterior")
 
 
 def frase(r):
@@ -318,7 +318,7 @@ def html_mail(asunto, ini, fin, res, destacados, avisos, ranking, corr):
     cr = "".join(
         f'<tr><td {td};color:#888">{n}</td><td {td}">{e(c["a"])} y {e(c["b"])}</td>'
         f'<td {td};text-align:right;color:{color(c["r"])}">{fmt_num(c["r"], 2)}'
-        f'<br><span style="color:#888;font-size:11px">{cambio_corr(c)}</span></td></tr>'
+        f'<br><span style="color:#888;font-size:11px;white-space:nowrap">{cambio_corr(c, corto=True)}</span></td></tr>'
         for n, c in enumerate(corr, 1))
     rankings = f"""<table style="width:100%;margin-top:20px"><tr>
 <td style="vertical-align:top;width:50%;padding-right:8px">
