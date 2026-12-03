@@ -122,6 +122,9 @@ def analizar(d, ini, fin):
     r.update(cierre=cierre, anterior=anterior, dias=len(semana),
              var=pct(cierre["close"], anterior and anterior["close"]))
     r["var_abs"] = cierre["close"] - anterior["close"] if anterior else None
+    # Trayectoria en base 0 para el gráfico: % acumulado de cada día contra el cierre previo.
+    if anterior:
+        r["camino"] = [(anterior["fecha"], 0.0)] + [(p["fecha"], pct(p["close"], anterior["close"])) for p in semana]
     highs = [p["high"] for p in semana if isinstance(p.get("high"), (int, float))]
     lows = [p["low"] for p in semana if isinstance(p.get("low"), (int, float))]
     r["max"] = max(highs) if len(highs) == len(semana) else None
@@ -271,7 +274,59 @@ def frase(r):
     return t + "."
 
 
-def html_mail(asunto, ini, fin, res, destacados, avisos, ranking, corr):
+DIAS = ["lun", "mar", "mié", "jue", "vie", "sáb", "dom"]
+
+
+def graficar(res, ruta):
+    """Gráfico en base 0: un panel por grupo, % acumulado diario desde el cierre de la semana previa.
+
+    Solo dibuja días con dato (los días sin cierre quedan sin punto; no se interpola: la línea
+    une los puntos existentes y cada punto real lleva marcador). Devuelve True si lo generó."""
+    try:
+        import matplotlib
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+        from matplotlib.ticker import FuncFormatter
+    except ImportError:
+        print("matplotlib no está instalado: el mail va sin gráfico.")
+        return False
+    grupos = [(g, [res[i] for i in ids if i in res and res[i].get("camino") and i not in SEMANALES])
+              for g, ids in GRUPOS]
+    grupos = [(g, rs) for g, rs in grupos if rs]
+    if not grupos:
+        return False
+    fechas = sorted({f for _, rs in grupos for r in rs for f, _ in r["camino"]})
+    pos = {f: k for k, f in enumerate(fechas)}
+    etiquetas = [f"{DIAS[dt.date.fromisoformat(f).weekday()]} {dt.date.fromisoformat(f).day}" for f in fechas]
+    filas = (len(grupos) + 1) // 2
+    fig, ejes = plt.subplots(filas, 2, figsize=(10, 3.6 * filas), dpi=110, squeeze=False)
+    colores = ["#1f6feb", "#d1242f", "#1a7f37", "#bf8700", "#8250df"]
+    for k, (g, rs) in enumerate(grupos):
+        ax = ejes[k // 2][k % 2]
+        ax.axhline(0, color="#999", lw=1)
+        for c, r in enumerate(rs):
+            xs = [pos[f] for f, _ in r["camino"]]
+            ys = [v for _, v in r["camino"]]
+            ax.plot(xs, ys, marker="o", ms=3.5, lw=1.8, color=colores[c % len(colores)],
+                    label=f"{r['nombre']} ({fmt_pct(ys[-1])})")
+        ax.set_title(g, fontsize=11, loc="left", fontweight="bold")
+        ax.set_xticks(range(len(fechas)))
+        ax.set_xticklabels(etiquetas, fontsize=8)
+        ax.yaxis.set_major_formatter(FuncFormatter(lambda v, _: f"{v:+.0f}%".replace("+0%", "0%")))
+        ax.tick_params(axis="y", labelsize=8)
+        ax.grid(axis="y", color="#eee")
+        for lado in ("top", "right"):
+            ax.spines[lado].set_visible(False)
+        ax.legend(fontsize=7.5, frameon=False, loc="best")
+    if len(grupos) % 2:
+        ejes[-1][-1].axis("off")
+    fig.tight_layout()
+    fig.savefig(ruta)
+    plt.close(fig)
+    return True
+
+
+def html_mail(asunto, ini, fin, res, destacados, avisos, ranking, corr, img_src=None):
     e = html.escape
     color = lambda v: "#1a7f37" if v and v > 0 else "#c62828" if v and v < 0 else "#555"
     filas = []
@@ -331,6 +386,12 @@ def html_mail(asunto, ini, fin, res, destacados, avisos, ranking, corr):
 ({VENTANA_CORR} días hábiles) de los retornos diarios, calculada cada día. 1 = se mueven igual, −1 = en sentido
 opuesto. Debajo, el cambio contra el promedio de la semana anterior.</div></td>
 </tr></table>"""
+    grafico = ""
+    if img_src:
+        grafico = (f'<h3 style="font-size:15px;margin:24px 0 4px">Evolución de la semana en base 0</h3>'
+                   f'<div style="color:#999;font-size:11px;margin-bottom:6px">Variación acumulada de cada día '
+                   f'contra el último cierre de la semana anterior (= 0%). Sin DDGS (semanal) ni series sin datos.</div>'
+                   f'<img src="{img_src}" alt="Gráfico de la semana en base 0" style="width:100%;max-width:680px">')
     av = ""
     if avisos:
         av = ("<h3 style='font-size:15px;margin:24px 0 6px'>Avisos de datos</h3><ul style='color:#666;font-size:13px'>"
@@ -342,6 +403,7 @@ opuesto. Debajo, el cambio contra el promedio de la semana anterior.</div></td>
 <h3 style="font-size:15px;margin:20px 0 6px">Lo más destacado</h3>
 <ul style="padding-left:20px;margin:0">{top or "<li>No hubo variaciones que comparar.</li>"}</ul>
 {rankings}
+{grafico}
 <h3 style="font-size:15px;margin:24px 0 0">Desglose completo</h3>
 <table style="width:100%;border-collapse:collapse;font-size:14px;margin-top:8px">
 <tr style="color:#666;font-size:12px;text-align:right">
@@ -382,7 +444,7 @@ def texto_mail(ini, fin, res, destacados, avisos, ranking, corr):
     return "\n".join(l)
 
 
-def enviar(asunto, cuerpo_html, cuerpo_txt):
+def enviar(asunto, cuerpo_html, cuerpo_txt, grafico=None):
     destinatarios = [x.strip() for x in os.environ.get("MAIL_DESTINATARIOS", "").split(",") if x.strip()]
     if not destinatarios:
         print("MAIL_DESTINATARIOS no está configurado: no se envía nada.")
@@ -396,6 +458,8 @@ def enviar(asunto, cuerpo_html, cuerpo_txt):
     msg["Subject"], msg["From"], msg["To"] = asunto, usuario, ", ".join(destinatarios)
     msg.set_content(cuerpo_txt)
     msg.add_alternative(cuerpo_html, subtype="html")
+    if grafico:
+        msg.get_payload()[1].add_related(Path(grafico).read_bytes(), "image", "png", cid="<att0>")
     with smtplib.SMTP_SSL(host, puerto, context=ssl.create_default_context()) as s:
         s.login(usuario, clave)
         s.send_message(msg)
@@ -406,6 +470,9 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--hasta", help="domingo (AAAA-MM-DD) en que termina la semana a resumir")
     ap.add_argument("--salida", help="ruta donde guardar el HTML")
+    ap.add_argument("--grafico", help="ruta del PNG del gráfico base 0; el HTML de --salida lo cita como cid:att0 "
+                    "(adjunto en línea en la posición 0 del mail)")
+    ap.add_argument("--vista-previa", help="ruta de un HTML con el gráfico incrustado, para mirarlo en el navegador")
     ap.add_argument("--enviar", action="store_true")
     a = ap.parse_args()
     if a.hasta:
@@ -414,14 +481,23 @@ def main():
     else:
         ini, fin = semana_anterior(dt.datetime.now(TZ).date())
     asunto, res, destacados, avisos, ranking, corr = construir(ini, fin)
-    cuerpo_html = html_mail(asunto, ini, fin, res, destacados, avisos, ranking, corr)
+    hay_grafico = bool(a.grafico) and graficar(res, a.grafico)
+    cuerpo_html = html_mail(asunto, ini, fin, res, destacados, avisos, ranking, corr,
+                            "cid:att0" if hay_grafico else None)
     cuerpo_txt = texto_mail(ini, fin, res, destacados, avisos, ranking, corr)
     print(asunto + "\n")
     print(cuerpo_txt)
     if a.salida:
         Path(a.salida).write_text(cuerpo_html, encoding="utf-8")
+    if a.vista_previa:
+        src = None
+        if hay_grafico:
+            import base64
+            src = "data:image/png;base64," + base64.b64encode(Path(a.grafico).read_bytes()).decode()
+        Path(a.vista_previa).write_text(
+            html_mail(asunto, ini, fin, res, destacados, avisos, ranking, corr, src), encoding="utf-8")
     if a.enviar:
-        enviar(asunto, cuerpo_html, cuerpo_txt)
+        enviar(asunto, cuerpo_html, cuerpo_txt, a.grafico if hay_grafico else None)
 
 
 if __name__ == "__main__":
