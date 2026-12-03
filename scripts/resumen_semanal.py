@@ -122,9 +122,6 @@ def analizar(d, ini, fin):
     r.update(cierre=cierre, anterior=anterior, dias=len(semana),
              var=pct(cierre["close"], anterior and anterior["close"]))
     r["var_abs"] = cierre["close"] - anterior["close"] if anterior else None
-    # Trayectoria en base 0 para el gráfico: % acumulado de cada día contra el cierre previo.
-    if anterior:
-        r["camino"] = [(anterior["fecha"], 0.0)] + [(p["fecha"], pct(p["close"], anterior["close"])) for p in semana]
     highs = [p["high"] for p in semana if isinstance(p.get("high"), (int, float))]
     lows = [p["low"] for p in semana if isinstance(p.get("low"), (int, float))]
     r["max"] = max(highs) if len(highs) == len(semana) else None
@@ -228,9 +225,31 @@ def correlaciones(datos, ini, fin):
             if prom is None:
                 continue  # sin datos suficientes en la semana (p. ej. serie de carga manual vieja)
             prom_ant, _ = _promedio_movil(fechas_r, ra, rb, ini_ant, fin_ant)
-            pares.append({"a": datos[a].get("nombre", a), "b": datos[b].get("nombre", b),
-                          "r": prom, "r_ant": prom_ant, "dias": dias})
-    return sorted(pares, key=lambda x: x["r"], reverse=True)[:TOP_CORR]
+            par = {"a": datos[a].get("nombre", a), "b": datos[b].get("nombre", b),
+                   "r": prom, "r_ant": prom_ant, "dias": dias}
+            # Trayectoria en base 0: correlación móvil de cada día de la semana menos la del
+            # último día hábil anterior a la semana (= 0). Días sin cierre común quedan fuera.
+            camino = []
+            for k, f in enumerate(fechas_r):
+                if f > fin:
+                    break
+                if f < ini and not (k + 1 < len(fechas_r) and fechas_r[k + 1] >= ini):
+                    continue  # solo interesa el último día antes de la semana (la base)
+                desde = max(0, k + 1 - VENTANA_CORR)
+                if k + 1 - desde < MIN_CORR:
+                    continue
+                r = _pearson(ra[desde:k + 1], rb[desde:k + 1])
+                if r is not None:
+                    camino.append((f, r))
+            if len(camino) >= 2 and camino[0][0] < ini:
+                base = camino[0][1]
+                par["camino"] = [(f, r - base) for f, r in camino]
+                par["delta"] = camino[-1][1] - base
+                par["r_fin"] = camino[-1][1]
+            pares.append(par)
+    top = sorted(pares, key=lambda x: x["r"], reverse=True)[:TOP_CORR]
+    cambios = sorted([x for x in pares if "delta" in x], key=lambda x: abs(x["delta"]), reverse=True)[:TOP_CORR]
+    return top, cambios
 
 
 def construir(ini, fin):
@@ -241,7 +260,7 @@ def construir(ini, fin):
     con_var = [r for r in res.values() if r["estado"] == "ok" and r.get("var") is not None]
     ranking = sorted(con_var, key=lambda r: abs(r["var"]), reverse=True)
     destacados = ranking[:3]
-    corr = correlaciones(datos, ini.isoformat(), fin.isoformat())
+    corr, cambios_corr = correlaciones(datos, ini.isoformat(), fin.isoformat())
     avisos = [f"No se pudo leer {f}." for f in faltan]
     for r in res.values():
         if r["estado"] == "sin_datos":
@@ -254,7 +273,7 @@ def construir(ini, fin):
             avisos.append(f"{r['nombre']}: no hay cierre previo para calcular la variación.")
 
     asunto = f"Resumen semanal agro: {fmt_fecha(ini)} al {fmt_fecha(fin)}"
-    return asunto, res, destacados, avisos, ranking, corr
+    return asunto, res, destacados, avisos, ranking, (corr, cambios_corr)
 
 
 def cambio_corr(c, corto=False):
@@ -277,11 +296,14 @@ def frase(r):
 DIAS = ["lun", "mar", "mié", "jue", "vie", "sáb", "dom"]
 
 
-def graficar(res, ruta):
-    """Gráfico en base 0: un panel por grupo, % acumulado diario desde el cierre de la semana previa.
+def graficar(cambios, ruta):
+    """Gráfico en base 0 de la correlación móvil de los pares que más la cambiaron en la semana.
 
-    Solo dibuja días con dato (los días sin cierre quedan sin punto; no se interpola: la línea
-    une los puntos existentes y cada punto real lleva marcador). Devuelve True si lo generó."""
+    0 = correlación móvil del último día hábil antes de la semana; cada punto es un día con
+    cierre común (no se interpola). Devuelve True si lo generó."""
+    cambios = [c for c in cambios if c.get("camino")]
+    if not cambios:
+        return False
     try:
         import matplotlib
         matplotlib.use("Agg")
@@ -290,36 +312,26 @@ def graficar(res, ruta):
     except ImportError:
         print("matplotlib no está instalado: el mail va sin gráfico.")
         return False
-    grupos = [(g, [res[i] for i in ids if i in res and res[i].get("camino") and i not in SEMANALES])
-              for g, ids in GRUPOS]
-    grupos = [(g, rs) for g, rs in grupos if rs]
-    if not grupos:
-        return False
-    fechas = sorted({f for _, rs in grupos for r in rs for f, _ in r["camino"]})
+    fechas = sorted({f for c in cambios for f, _ in c["camino"]})
     pos = {f: k for k, f in enumerate(fechas)}
     etiquetas = [f"{DIAS[dt.date.fromisoformat(f).weekday()]} {dt.date.fromisoformat(f).day}" for f in fechas]
-    filas = (len(grupos) + 1) // 2
-    fig, ejes = plt.subplots(filas, 2, figsize=(10, 3.6 * filas), dpi=110, squeeze=False)
+    fig, ax = plt.subplots(figsize=(9, 5), dpi=110)
     colores = ["#1f6feb", "#d1242f", "#1a7f37", "#bf8700", "#8250df"]
-    for k, (g, rs) in enumerate(grupos):
-        ax = ejes[k // 2][k % 2]
-        ax.axhline(0, color="#999", lw=1)
-        for c, r in enumerate(rs):
-            xs = [pos[f] for f, _ in r["camino"]]
-            ys = [v for _, v in r["camino"]]
-            ax.plot(xs, ys, marker="o", ms=3.5, lw=1.8, color=colores[c % len(colores)],
-                    label=f"{r['nombre']} ({fmt_pct(ys[-1])})")
-        ax.set_title(g, fontsize=11, loc="left", fontweight="bold")
-        ax.set_xticks(range(len(fechas)))
-        ax.set_xticklabels(etiquetas, fontsize=8)
-        ax.yaxis.set_major_formatter(FuncFormatter(lambda v, _: f"{v:+.0f}%".replace("+0%", "0%")))
-        ax.tick_params(axis="y", labelsize=8)
-        ax.grid(axis="y", color="#eee")
-        for lado in ("top", "right"):
-            ax.spines[lado].set_visible(False)
-        ax.legend(fontsize=7.5, frameon=False, loc="best")
-    if len(grupos) % 2:
-        ejes[-1][-1].axis("off")
+    ax.axhline(0, color="#999", lw=1)
+    for k, c in enumerate(cambios):
+        xs = [pos[f] for f, _ in c["camino"]]
+        ys = [v for _, v in c["camino"]]
+        ax.plot(xs, ys, marker="o", ms=3.5, lw=1.8, color=colores[k % len(colores)],
+                label=f"{c['a']} y {c['b']} ({'+' if c['delta'] > 0 else ''}{fmt_num(c['delta'], 2)})")
+    ax.set_xticks(range(len(fechas)))
+    ax.set_xticklabels(etiquetas, fontsize=8)
+    ax.yaxis.set_major_formatter(FuncFormatter(lambda v, _: fmt_num(v, 2) if abs(v) > 1e-9 else "0"))
+    ax.tick_params(axis="y", labelsize=8)
+    ax.set_ylabel("cambio de la correlación móvil", fontsize=8)
+    ax.grid(axis="y", color="#eee")
+    for lado in ("top", "right"):
+        ax.spines[lado].set_visible(False)
+    ax.legend(fontsize=8, frameon=False, loc="upper center", bbox_to_anchor=(0.5, -0.1), ncol=2)
     fig.tight_layout()
     fig.savefig(ruta)
     plt.close(fig)
@@ -327,6 +339,7 @@ def graficar(res, ruta):
 
 
 def html_mail(asunto, ini, fin, res, destacados, avisos, ranking, corr, img_src=None):
+    corr, cambios = corr
     e = html.escape
     color = lambda v: "#1a7f37" if v and v > 0 else "#c62828" if v and v < 0 else "#555"
     filas = []
@@ -386,12 +399,22 @@ def html_mail(asunto, ini, fin, res, destacados, avisos, ranking, corr, img_src=
 ({VENTANA_CORR} días hábiles) de los retornos diarios, calculada cada día. 1 = se mueven igual, −1 = en sentido
 opuesto. Debajo, el cambio contra el promedio de la semana anterior.</div></td>
 </tr></table>"""
+    def fmt_d(x):
+        return f"{'+' if x > 0 else ''}{fmt_num(x, 2)}"
+    cc = "".join(
+        f'<tr><td {td};color:#888">{n}</td><td {td}">{e(c["a"])} y {e(c["b"])}</td>'
+        f'<td {td};text-align:right;color:#555">{fmt_num(c["r_fin"] - c["delta"], 2)} → {fmt_num(c["r_fin"], 2)}</td>'
+        f'<td {td};text-align:right;font-weight:bold;color:{color(c["delta"])}">{fmt_d(c["delta"])}</td></tr>'
+        for n, c in enumerate(cambios, 1))
     grafico = ""
-    if img_src:
-        grafico = (f'<h3 style="font-size:15px;margin:24px 0 4px">Evolución de la semana en base 0</h3>'
-                   f'<div style="color:#999;font-size:11px;margin-bottom:6px">Variación acumulada de cada día '
-                   f'contra el último cierre de la semana anterior (= 0%). Sin DDGS (semanal) ni series sin datos.</div>'
-                   f'<img src="{img_src}" alt="Gráfico de la semana en base 0" style="width:100%;max-width:680px">')
+    if cambios:
+        img = (f'<img src="{img_src}" alt="Cambio de la correlación móvil en base 0" '
+               f'style="width:100%;max-width:680px;margin-top:8px">') if img_src else ""
+        grafico = (f'<h3 style="font-size:15px;margin:24px 0 4px">Ranking: mayor variación de la correlación móvil (base 0)</h3>'
+                   f'<div style="color:#999;font-size:11px;margin-bottom:6px">Pares cuya correlación móvil a 2 meses más cambió '
+                   f'en la semana. 0 = su correlación el último día hábil antes de la semana; se muestra el valor inicial → '
+                   f'final y el cambio.</div>'
+                   f'<table style="width:100%;border-collapse:collapse;font-size:13px">{cc}</table>{img}')
     av = ""
     if avisos:
         av = ("<h3 style='font-size:15px;margin:24px 0 6px'>Avisos de datos</h3><ul style='color:#666;font-size:13px'>"
@@ -421,12 +444,16 @@ Datos tomados de los mismos archivos que usa el dashboard; no se rellenan datos 
 
 
 def texto_mail(ini, fin, res, destacados, avisos, ranking, corr):
+    corr, cambios = corr
     l = [f"Resumen semanal: {fmt_fecha(ini)} al {fmt_fecha(fin)}", "", "Lo más destacado:"]
     l += [f"- {frase(r)}" for r in destacados] or ["- No hubo variaciones que comparar."]
     l += ["", "Ranking por mayor variación de la semana:"]
     l += [f"  {n}. {r['nombre']}: {fmt_pct(r['var'])}" for n, r in enumerate(ranking, 1)]
     l += ["", f"Ranking por mayor correlación móvil a 2 meses ({VENTANA_CORR} días hábiles), promedio de la semana:"]
     l += [f"  {n}. {c['a']} y {c['b']}: {fmt_num(c['r'], 2)} ({cambio_corr(c)})" for n, c in enumerate(corr, 1)]
+    l += ["", "Ranking por mayor variación de la correlación móvil en la semana (base 0 = último día hábil previo):"]
+    l += [f"  {n}. {c['a']} y {c['b']}: {fmt_num(c['r_fin'] - c['delta'], 2)} -> {fmt_num(c['r_fin'], 2)} "
+          f"({'+' if c['delta'] > 0 else ''}{fmt_num(c['delta'], 2)})" for n, c in enumerate(cambios, 1)]
     l += ["", "DESGLOSE COMPLETO"]
     for grupo, ids in GRUPOS:
         l += ["", grupo.upper()]
@@ -481,7 +508,7 @@ def main():
     else:
         ini, fin = semana_anterior(dt.datetime.now(TZ).date())
     asunto, res, destacados, avisos, ranking, corr = construir(ini, fin)
-    hay_grafico = bool(a.grafico) and graficar(res, a.grafico)
+    hay_grafico = bool(a.grafico) and graficar(corr[1], a.grafico)
     cuerpo_html = html_mail(asunto, ini, fin, res, destacados, avisos, ranking, corr,
                             "cid:att0" if hay_grafico else None)
     cuerpo_txt = texto_mail(ini, fin, res, destacados, avisos, ranking, corr)
