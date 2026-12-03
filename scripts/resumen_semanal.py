@@ -157,16 +157,50 @@ def semana_anterior(hoy):
     return ini, ini + dt.timedelta(days=6)
 
 
-VENTANA_CORR = 60   # retornos diarios usados para la correlación (~3 meses hábiles)
-MIN_CORR = 40       # mínimo de retornos en común para calcular una correlación
+VENTANA_CORR = 42   # correlación móvil a 2 meses (~42 días hábiles de retornos diarios)
+MIN_CORR = 30       # mínimo de retornos en común dentro de la ventana para calcularla
+MIN_DIAS_SEMANA = 3 # mínimo de días de la semana con correlación para promediar
 TOP_CORR = 5
 
 
-def correlaciones(datos, fin):
-    """Ranking de pares por correlación de retornos diarios (Pearson), últimos VENTANA_CORR días.
+def _pearson(xs, ys):
+    n = len(xs)
+    mx, my = sum(xs) / n, sum(ys) / n
+    cov = sum((x - mx) * (y - my) for x, y in zip(xs, ys))
+    vx = sum((x - mx) ** 2 for x in xs)
+    vy = sum((y - my) ** 2 for y in ys)
+    if vx == 0 or vy == 0:
+        return None
+    return cov / (vx * vy) ** 0.5
 
-    Solo series diarias con días hábiles; el retorno de un par se calcula entre fechas en que
-    ambas variables tienen cierre (no se rellena ningún día faltante)."""
+
+def _promedio_movil(fechas_r, ra, rb, ini, fin):
+    """Promedio de la correlación móvil (ventana VENTANA_CORR) en los días hábiles de [ini, fin]."""
+    valores = []
+    for k, f in enumerate(fechas_r):
+        if not (ini <= f <= fin):
+            continue
+        desde = max(0, k + 1 - VENTANA_CORR)
+        if k + 1 - desde < MIN_CORR:
+            continue
+        r = _pearson(ra[desde:k + 1], rb[desde:k + 1])
+        if r is not None:
+            valores.append(r)
+    if len(valores) < MIN_DIAS_SEMANA:
+        return None, len(valores)
+    return sum(valores) / len(valores), len(valores)
+
+
+def correlaciones(datos, ini, fin):
+    """Ranking de pares por el PROMEDIO SEMANAL de su correlación móvil a 2 meses.
+
+    Para cada día hábil de la semana se calcula la correlación (Pearson) de los retornos
+    diarios de los últimos VENTANA_CORR días; luego se promedian los valores de la semana y
+    se ordena de mayor a menor. También se calcula el mismo promedio para la semana anterior,
+    para mostrar el cambio. Solo series diarias y días hábiles; el retorno de un par se calcula
+    entre fechas en que ambas tienen cierre (no se rellena ningún día faltante)."""
+    ini_ant = (dt.date.fromisoformat(ini) - dt.timedelta(days=7)).isoformat()
+    fin_ant = (dt.date.fromisoformat(fin) - dt.timedelta(days=7)).isoformat()
     cierres = {}
     for i, d in datos.items():
         if i in SEMANALES:
@@ -180,24 +214,20 @@ def correlaciones(datos, fin):
     pares = []
     for a_i, a in enumerate(ids):
         for b in ids[a_i + 1:]:
-            comunes = sorted(set(cierres[a]) & set(cierres[b]))[-(VENTANA_CORR + 1):]
+            # Basta con las fechas comunes de los últimos ~4 meses.
+            comunes = sorted(set(cierres[a]) & set(cierres[b]))[-(VENTANA_CORR + 15):]
             if len(comunes) < MIN_CORR + 1:
                 continue
-            # Las fechas comunes deben llegar hasta la semana analizada (si no, la serie está vieja).
-            if comunes[-1] < (dt.date.fromisoformat(fin) - dt.timedelta(days=6)).isoformat():
-                continue
+            fechas_r = comunes[1:]
             ra = [cierres[a][comunes[k]] / cierres[a][comunes[k - 1]] - 1 for k in range(1, len(comunes))]
             rb = [cierres[b][comunes[k]] / cierres[b][comunes[k - 1]] - 1 for k in range(1, len(comunes))]
-            n = len(ra)
-            ma, mb = sum(ra) / n, sum(rb) / n
-            cov = sum((x - ma) * (y - mb) for x, y in zip(ra, rb))
-            va = sum((x - ma) ** 2 for x in ra)
-            vb = sum((y - mb) ** 2 for y in rb)
-            if va == 0 or vb == 0:
-                continue
+            prom, dias = _promedio_movil(fechas_r, ra, rb, ini, fin)
+            if prom is None:
+                continue  # sin datos suficientes en la semana (p. ej. serie de carga manual vieja)
+            prom_ant, _ = _promedio_movil(fechas_r, ra, rb, ini_ant, fin_ant)
             pares.append({"a": datos[a].get("nombre", a), "b": datos[b].get("nombre", b),
-                          "r": cov / (va * vb) ** 0.5, "n": n})
-    return sorted(pares, key=lambda x: abs(x["r"]), reverse=True)[:TOP_CORR]
+                          "r": prom, "r_ant": prom_ant, "dias": dias})
+    return sorted(pares, key=lambda x: x["r"], reverse=True)[:TOP_CORR]
 
 
 def construir(ini, fin):
@@ -208,7 +238,7 @@ def construir(ini, fin):
     con_var = [r for r in res.values() if r["estado"] == "ok" and r.get("var") is not None]
     ranking = sorted(con_var, key=lambda r: abs(r["var"]), reverse=True)
     destacados = ranking[:3]
-    corr = correlaciones(datos, fin.isoformat())
+    corr = correlaciones(datos, ini.isoformat(), fin.isoformat())
     avisos = [f"No se pudo leer {f}." for f in faltan]
     for r in res.values():
         if r["estado"] == "sin_datos":
@@ -222,6 +252,13 @@ def construir(ini, fin):
 
     asunto = f"Resumen semanal agro: {fmt_fecha(ini)} al {fmt_fecha(fin)}"
     return asunto, res, destacados, avisos, ranking, corr
+
+
+def cambio_corr(c):
+    if c.get("r_ant") is None:
+        return "sin dato semana anterior"
+    d = c["r"] - c["r_ant"]
+    return f"{'+' if d > 0 else ''}{fmt_num(d, 2)} vs sem. anterior"
 
 
 def frase(r):
@@ -280,17 +317,19 @@ def html_mail(asunto, ini, fin, res, destacados, avisos, ranking, corr):
         for n, r in enumerate(ranking, 1))
     cr = "".join(
         f'<tr><td {td};color:#888">{n}</td><td {td}">{e(c["a"])} y {e(c["b"])}</td>'
-        f'<td {td};text-align:right;color:{color(c["r"])}">{fmt_num(c["r"], 2)}</td></tr>'
+        f'<td {td};text-align:right;color:{color(c["r"])}">{fmt_num(c["r"], 2)}'
+        f'<br><span style="color:#888;font-size:11px">{cambio_corr(c)}</span></td></tr>'
         for n, c in enumerate(corr, 1))
     rankings = f"""<table style="width:100%;margin-top:20px"><tr>
 <td style="vertical-align:top;width:50%;padding-right:8px">
 <h3 style="font-size:15px;margin:0 0 6px">Ranking: mayor variación de la semana</h3>
 <table style="width:100%;border-collapse:collapse;font-size:13px">{rk or "<tr><td>Sin datos.</td></tr>"}</table></td>
 <td style="vertical-align:top;width:50%;padding-left:8px">
-<h3 style="font-size:15px;margin:0 0 6px">Ranking: mayor correlación</h3>
+<h3 style="font-size:15px;margin:0 0 6px">Ranking: mayor correlación móvil</h3>
 <table style="width:100%;border-collapse:collapse;font-size:13px">{cr or "<tr><td>Sin datos suficientes.</td></tr>"}</table>
-<div style="color:#999;font-size:11px;margin-top:4px">Correlación de los retornos diarios en los últimos
-{VENTANA_CORR} días hábiles (1 = se mueven igual, −1 = en sentido opuesto).</div></td>
+<div style="color:#999;font-size:11px;margin-top:4px">Promedio de la semana de la correlación móvil a 2 meses
+({VENTANA_CORR} días hábiles) de los retornos diarios, calculada cada día. 1 = se mueven igual, −1 = en sentido
+opuesto. Debajo, el cambio contra el promedio de la semana anterior.</div></td>
 </tr></table>"""
     av = ""
     if avisos:
@@ -324,8 +363,8 @@ def texto_mail(ini, fin, res, destacados, avisos, ranking, corr):
     l += [f"- {frase(r)}" for r in destacados] or ["- No hubo variaciones que comparar."]
     l += ["", "Ranking por mayor variación de la semana:"]
     l += [f"  {n}. {r['nombre']}: {fmt_pct(r['var'])}" for n, r in enumerate(ranking, 1)]
-    l += ["", f"Ranking por mayor correlación (retornos diarios, últimos {VENTANA_CORR} días hábiles):"]
-    l += [f"  {n}. {c['a']} y {c['b']}: {fmt_num(c['r'], 2)}" for n, c in enumerate(corr, 1)]
+    l += ["", f"Ranking por mayor correlación móvil a 2 meses ({VENTANA_CORR} días hábiles), promedio de la semana:"]
+    l += [f"  {n}. {c['a']} y {c['b']}: {fmt_num(c['r'], 2)} ({cambio_corr(c)})" for n, c in enumerate(corr, 1)]
     l += ["", "DESGLOSE COMPLETO"]
     for grupo, ids in GRUPOS:
         l += ["", grupo.upper()]
