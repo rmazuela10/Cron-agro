@@ -6,14 +6,8 @@
   "dec": 2,
   "exchange": "CBOT",
   "contrato": "Oat Futures,Dec-2026",
-  "ultima_actualizacion": "2026-12-10T04:50:04-03:00",
+  "ultima_actualizacion": "2026-12-10T22:13:14-03:00",
   "serie": [
-    {
-      "close": 587,
-      "fecha": "2021-09-27",
-      "high": 587.75,
-      "low": 574.5
-    },
     {
       "close": 583.25,
       "fecha": "2021-09-28",
@@ -7876,9 +7870,9 @@
     },
     {
       "fecha": "2026-12-10",
-      "close": 373.25,
-      "high": 376.25,
-      "low": 373.25
+      "close": 372.0,
+      "high": 372.0,
+      "low": 372.0
     }
   ]
 }
