@@ -6,7 +6,7 @@
   "dec": 2,
   "exchange": "CBOT",
   "contrato": "Soybean Oil Futures,Dec-2026",
-  "ultima_actualizacion": "2026-12-17T00:05:46-03:00",
+  "ultima_actualizacion": "2026-12-17T06:52:00-03:00",
   "serie": [
     {
       "close": 58.57,
@@ -7870,8 +7870,14 @@
     },
     {
       "fecha": "2026-12-16",
-      "close": 56.85,
-      "high": 56.97,
+      "close": 55.98,
+      "high": 56.01,
+      "low": 54.54
+    },
+    {
+      "fecha": "2026-12-17",
+      "close": 57.53,
+      "high": 57.58,
       "low": 56.62
     }
   ]
