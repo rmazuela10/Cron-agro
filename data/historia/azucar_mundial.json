@@ -6,20 +6,8 @@
   "dec": 2,
   "exchange": "ICE Futures",
   "contrato": "Sugar #11 Oct 26",
-  "ultima_actualizacion": "2026-12-18T21:08:44-03:00",
+  "ultima_actualizacion": "2026-12-21T01:30:48-03:00",
   "serie": [
-    {
-      "close": 19.77,
-      "fecha": "2021-10-06",
-      "high": 19.87,
-      "low": 19.65
-    },
-    {
-      "close": 19.84,
-      "fecha": "2021-10-07",
-      "high": 20.02,
-      "low": 19.76
-    },
     {
       "close": 20.29,
       "fecha": "2021-10-08",
