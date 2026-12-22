@@ -6,12 +6,6 @@
   "dec": 4,
   "serie": [
     {
-      "fecha": "2021-10-08",
-      "close": 4.09,
-      "high": 4.09,
-      "low": 4.0239
-    },
-    {
       "fecha": "2021-10-11",
       "close": 4.0212,
       "high": 4.0212,
@@ -8113,12 +8107,18 @@
     },
     {
       "fecha": "2026-12-21",
+      "close": 3.3724,
+      "high": 3.3724,
+      "low": 3.3583
+    },
+    {
+      "fecha": "2026-12-22",
       "close": 3.4746,
-      "high": 3.481,
-      "low": 3.4564
+      "high": 3.4746,
+      "low": 3.4672
     }
   ],
-  "ultima_actualizacion": "2026-12-21T18:14:46-03:00",
+  "ultima_actualizacion": "2026-12-21T23:44:15-03:00",
   "exchange": "Interbancario / spot FX",
   "contrato": "Spot (OTC, sin vencimiento)"
 }
