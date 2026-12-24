@@ -6,7 +6,7 @@
   "dec": 1,
   "exchange": "CBOT",
   "contrato": "Soybean Meal Futures,Dec-2026",
-  "ultima_actualizacion": "2026-12-23T18:36:22-03:00",
+  "ultima_actualizacion": "2026-12-23T22:56:30-03:00",
   "serie": [
     {
       "close": 316.2,
@@ -7876,9 +7876,9 @@
     },
     {
       "fecha": "2026-12-23",
-      "close": 346.9,
-      "high": 346.9,
-      "low": 339.6
+      "close": 347.0,
+      "high": 347.4,
+      "low": 345.6
     }
   ]
 }
