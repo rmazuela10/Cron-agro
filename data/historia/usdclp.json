@@ -8164,9 +8164,15 @@
       "close": 1016.57,
       "high": 1018.88,
       "low": 1012.91
+    },
+    {
+      "fecha": "2026-12-24",
+      "close": 1015.11,
+      "high": 1017.81,
+      "low": 1011.39
     }
   ],
-  "ultima_actualizacion": "2026-12-24T05:32:54-03:00",
+  "ultima_actualizacion": "2026-12-24T12:56:16-03:00",
   "exchange": "Interbancario / spot FX",
   "contrato": "Spot (OTC, sin vencimiento)"
 }
