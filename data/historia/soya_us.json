@@ -6,7 +6,7 @@
   "dec": 2,
   "exchange": "CBOT",
   "contrato": "Soybean Futures,Nov-2026",
-  "ultima_actualizacion": "2026-12-24T12:56:16-03:00",
+  "ultima_actualizacion": "2026-12-24T18:10:15-03:00",
   "serie": [
     {
       "close": 1228.25,
@@ -7882,9 +7882,9 @@
     },
     {
       "fecha": "2026-12-24",
-      "close": 1282.75,
+      "close": 1276.5,
       "high": 1289.0,
-      "low": 1278.5
+      "low": 1275.75
     }
   ]
 }
