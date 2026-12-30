@@ -6,7 +6,7 @@
   "dec": 2,
   "exchange": "CBOT",
   "contrato": "Chicago SRW Wheat Futures,Dec-2",
-  "ultima_actualizacion": "2026-12-30T06:48:18-03:00",
+  "ultima_actualizacion": "2026-12-30T14:29:21-03:00",
   "serie": [
     {
       "close": 736.25,
@@ -7870,9 +7870,9 @@
     },
     {
       "fecha": "2026-12-30",
-      "close": 550.75,
-      "high": 552.0,
-      "low": 546.75
+      "close": 548.5,
+      "high": 548.5,
+      "low": 0.0
     }
   ]
 }
