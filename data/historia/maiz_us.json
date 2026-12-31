@@ -6,7 +6,7 @@
   "dec": 2,
   "exchange": "CBOT",
   "contrato": "Corn Futures,Dec-2026",
-  "ultima_actualizacion": "2026-12-31T00:28:19-03:00",
+  "ultima_actualizacion": "2026-12-31T08:28:39-03:00",
   "serie": [
     {
       "close": 532.75,
@@ -7870,8 +7870,14 @@
     },
     {
       "fecha": "2026-12-30",
-      "close": 444.25,
-      "high": 444.25,
+      "close": 444.0,
+      "high": 446.25,
+      "low": 441.75
+    },
+    {
+      "fecha": "2026-12-31",
+      "close": 442.25,
+      "high": 442.25,
       "low": 0.0
     }
   ]

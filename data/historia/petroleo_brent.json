@@ -6,7 +6,7 @@
   "dec": 2,
   "exchange": "NY Mercantile",
   "contrato": "Brent Crude Oil Last Day Financ",
-  "ultima_actualizacion": "2026-12-31T00:28:19-03:00",
+  "ultima_actualizacion": "2026-12-31T08:28:39-03:00",
   "serie": [
     {
       "close": 84.33,
@@ -7894,8 +7894,14 @@
     },
     {
       "fecha": "2026-12-30",
-      "close": 86.97,
-      "high": 86.97,
+      "close": 87.03,
+      "high": 88.95,
+      "low": 86.87
+    },
+    {
+      "fecha": "2026-12-31",
+      "close": 89.42,
+      "high": 89.42,
       "low": 0.0
     }
   ]
