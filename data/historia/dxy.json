@@ -7879,12 +7879,12 @@
     },
     {
       "fecha": "2026-12-31",
-      "close": 107.45,
+      "close": 107.44,
       "high": 107.51,
       "low": 106.71
     }
   ],
-  "ultima_actualizacion": "2026-12-31T21:14:29-03:00",
+  "ultima_actualizacion": "2027-01-01T04:13:24-03:00",
   "exchange": "ICE (índice)",
   "contrato": "Índice spot — ICE U.S. Dollar Index"
 }
