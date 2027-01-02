@@ -6,12 +6,6 @@
   "dec": 2,
   "serie": [
     {
-      "fecha": "2021-10-19",
-      "close": 93.79,
-      "high": 93.95,
-      "low": 93.5
-    },
-    {
       "fecha": "2021-10-20",
       "close": 93.56,
       "high": 93.88,
@@ -7884,7 +7878,7 @@
       "low": 106.71
     }
   ],
-  "ultima_actualizacion": "2027-01-01T18:59:24-03:00",
+  "ultima_actualizacion": "2027-01-01T23:36:33-03:00",
   "exchange": "ICE (índice)",
   "contrato": "Índice spot — ICE U.S. Dollar Index"
 }
